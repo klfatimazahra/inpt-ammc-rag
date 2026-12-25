@@ -1,0 +1,35 @@
+# Worker : traite les documents en attente. Lancé par la page Administration, à la main, ou après une synchronisation.
+name: 2. Indexer les documents en attente
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Corpus
+        type: choice
+        options: [dev, main]
+        default: dev
+permissions:
+  contents: read
+concurrency:
+  group: worker
+jobs:
+  worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      RAG_MODE: cloud
+      AMMC_ENV: ${{ inputs.environment || 'main' }}
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      PINECONE_API_KEY: ${{ secrets.PINECONE_API_KEY }}
+      TOKEN_BUDGET: ${{ vars.TOKEN_BUDGET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-worker.txt
+      - run: pip install -q -r requirements-worker.txt
+      - run: python -m rag.worker

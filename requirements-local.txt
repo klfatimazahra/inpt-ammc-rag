@@ -1,0 +1,6 @@
+# Tests et mode local (Qdrant).
+-r requirements.txt
+-r requirements-worker.txt
+qdrant-client==1.20.1
+sentence-transformers==5.1.1
+pytest==8.4.2

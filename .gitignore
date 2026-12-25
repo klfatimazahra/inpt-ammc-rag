@@ -1,0 +1,14 @@
+# Secrets : jamais dans Git
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+# Environnements et caches
+.venv/
+.local/
+__pycache__/
+.pytest_cache/
+*.pyc
+# Documents AMMC : non redistribuables sans autorisation
+data/
+*.zip
