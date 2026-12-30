@@ -86,14 +86,16 @@ def list_publications(ctx, companies=None, date_from=None, date_to=None, reporti
     sql = f"select *, count(*) over () as total from ({PUBLICATIONS}) found "
     fields = ("title", "category", "published_at", "reporting_year", "document_ids")
 
-    # TODO 1. Compléter sql : trier par published_at décroissant, dates inconnues en dernier, puis par id ;
-    #         garder %(limit)s lignes.
-    # TODO 2. Exécuter : rows = ctx.db.rows(sql, {**filters, "limit": limit})
-    # TODO 3. Lire total dans la première ligne (0 si rows est vide), puis créer la source :
-    #         result = add_catalogue_source(ctx, filters, total, rows)
-    # TODO 4. Renvoyer result, complété par "truncated" (reste-t-il des publications non affichées ?)
-    #         et "publications" (pour chaque ligne, un dictionnaire limité aux champs de fields).
-    raise NotImplementedError("list_publications")
+    sql += "order by published_at desc nulls last, id limit %(limit)s"
+    rows = ctx.db.rows(sql, {**filters, "limit": limit})
+    total = rows[0]["total"] if rows else 0
+    result = add_catalogue_source(ctx, filters, total, rows)
+    return {
+        **result,
+        "truncated": total > len(rows),
+        "publications": [{field: row[field] for field in fields} for row in rows],
+    }
+
 
 
 def search_passages(ctx, query, company=None, document_ids=None, top_k=4):
@@ -120,7 +122,7 @@ def search_passages(ctx, query, company=None, document_ids=None, top_k=4):
 
 # Ce que notre code accepte d'exécuter.
 # TODO 6. Enregistrer list_publications.
-FUNCTIONS = {"search_passages": search_passages, "count_publications": count_publications}
+FUNCTIONS = {"search_passages": search_passages, "count_publications": count_publications , "list_publications": list_publications}
 
 # Ce que le modèle voit : un nom, une description, des paramètres (JSON Schema). Jamais le code.
 # Peu de paramètres : à l'essai, le modèle ajoutait des filtres non demandés et ratait des documents.
@@ -139,8 +141,23 @@ TOOLS = [
     tool("count_publications", "Compte les publications du corpus, au total et par type. Ne donne ni montant, ni "
                                "effectif, ni aucun chiffre écrit dans un document : pour cela, search_passages.",
          **CATALOGUE_FILTERS),
-    # TODO 5. Décrire list_publications : son nom, à quoi il sert, **CATALOGUE_FILTERS et un paramètre limit (integer).
-    tool("search_passages", "Cherche des extraits de PDF. Pour un chiffre, un fait, une explication. "
+    tool(
+    "list_publications",
+    (
+        "Liste les publications AMMC du corpus consultable (date, titre, société, catégorie, etc.), "
+        "triées de la plus récente à la plus ancienne (dates inconnues en dernier). "
+        "À utiliser pour obtenir les dernières publications ou une liste filtrée, "
+        "pas pour compter le total (count_publications) ni chercher dans le texte des PDF (search_passages)."
+    ),
+    {
+        **CATALOGUE_FILTERS,
+        "limit": {
+            "type": "integer",
+            "description": "Nombre maximal de publications à retourner (1 à 10).",
+        },
+    },
+),       
+tool("search_passages", "Cherche des extraits de PDF. Pour un chiffre, un fait, une explication. "
                             "Pour comparer deux sociétés, faire deux recherches.",
          required=["query"],
          query={"type": "string", "description": "Ce qu'on cherche, avec la société et la période"},
