@@ -46,7 +46,8 @@ def build_filters(issuers=None, categories=None, published_from=None, published_
 def matches(passage, filters):
     """Même filtre, appliqué en Python (pour BM25)."""
     published = passage["published_at"]
-    values = {**passage, "published_on": int(published.strftime("%Y%m%d")) if published else None}
+    values = {**passage, "document_id": passage["doc_id"],
+              "published_on": int(published.strftime("%Y%m%d")) if published else None}
     for field, rule in (filters or {}).items():
         value = values.get(field)
         if value is None or ("$in" in rule and value not in rule["$in"]) \

@@ -70,6 +70,18 @@ class LLM:
                        model_parameters={"temperature": temperature, "max_tokens": max_tokens})
         return text, usage
 
+    @observe("llm", as_type="generation")
+    def ask_with_tools(self, messages, tools, tool_choice="auto"):
+        """Comme ask_llm, mais renvoie le message complet : il contient un texte OU des demandes d'outils."""
+        response = self.client.with_options(max_retries=1).chat.completions.create(
+            model=self.model, messages=messages, tools=tools, tool_choice=tool_choice, max_tokens=1500,
+            temperature=0, reasoning_effort="low", include_reasoning=False)       # réglages de gpt-oss
+        message, usage = response.choices[0].message, response.usage
+        usage = {"input_tokens": usage.prompt_tokens, "output_tokens": usage.completion_tokens,
+                 "finish_reason": response.choices[0].finish_reason}
+        log_generation(self.model, usage, input=messages, output=message.model_dump(exclude_none=True))
+        return message, usage
+
 
 def chat_answer(message, history, llm):
     """Conversation sans recherche. Température haute : la formulation change d'une fois à l'autre."""

@@ -4,6 +4,7 @@ from datetime import date
 import streamlit as st
 import ui
 from rag import tracing
+from rag.agent import agent_turn
 from rag.conversation import rag_turn
 from rag.generation import STAGES
 from rag.retrieval import build_filters
@@ -29,6 +30,8 @@ if "turns" not in st.session_state:
 companies = ui.company_names(db)
 category_names = ui.category_names(db)
 with st.sidebar:
+    smart = st.radio("Mode", ["RAG classique", "Assistant intelligent"], help="Classique : une recherche, une réponse. "
+                     "Intelligent : le modèle choisit de compter, lister ou chercher.") == "Assistant intelligent"
     st.subheader("Filtres")
     chosen = st.multiselect("Sociétés", list(companies), format_func=companies.get, placeholder="Toutes")
     categories = st.multiselect("Types de document", list(category_names), format_func=category_names.get,
@@ -44,9 +47,9 @@ with st.sidebar:
         if settings.environment == "dev":    # BM25 relit tout le corpus à chaque question
             mode = st.radio("Méthode", ["dense", "bm25", "hybrid"], horizontal=True,
                             format_func={"dense": "Dense", "bm25": "BM25", "hybrid": "Hybride"}.get)
-        top_k = st.slider("Nombre de passages", 1, 10, 6)
+        top_k = st.slider("Nombre de passages", 1, 10, 6, disabled=smart)
         rerank = st.toggle("Reranking", value=False, disabled=retriever.reranker is None)
-        use_router = st.toggle("Routeur de questions", value=True)
+        use_router = st.toggle("Routeur de questions", value=True, disabled=smart)
     if st.button("Nouvelle conversation", icon=":material/add_comment:", use_container_width=True):
         for key in ("turns", "history"):
             st.session_state.pop(key)
@@ -54,6 +57,8 @@ with st.sidebar:
 
 published_from = period[0] if period else None
 published_to = period[1] if len(period) == 2 else None
+page_filters = {"issuers": chosen, "categories": categories, "years": years,
+                "date_from": published_from, "date_to": published_to}
 filters = build_filters(chosen, categories, published_from, published_to, years)
 active = db.row("select count(*) as n from documents where current_version_id is not null")["n"]
 ui.hero("Assistant sociétés cotées", "Publications AMMC · Bourse de Casablanca",
@@ -104,11 +109,49 @@ def show_answer(turn, result):
                 st.caption(f"[Trace Langfuse]({result['trace_url']})")
 
 
+def show_agent_answer(result):
+    st.markdown(result["answer"].replace("$", r"\$"))
+    if result["invalid_citations"]:
+        st.warning(f"Citations sans source correspondante : {result['invalid_citations']}", icon=":material/warning:")
+    if result["problem"]:
+        st.warning(f"{result['problem']} : réponse incomplète ou non vérifiée.", icon=":material/warning:")
+    elif not result["cited"]:
+        reason = "Aucune source citée" if result["steps"] else "Aucun outil utilisé"
+        st.warning(f"{reason} : cette réponse ne s'appuie sur aucune preuve.", icon=":material/warning:")
+    if result["cited"]:
+        with st.container(border=True):
+            for n in result["cited"]:
+                source = result["sources"][n - 1]
+                if source["kind"] == "passage":
+                    url = source["source_url"] or ""
+                    title = f"[{source['title']}]({url}#page={source['pages'][0]})" if url.startswith("https://") else source["title"]
+                    st.markdown(f"**[{n}]** {title}  \n:gray[{source['issuer'] or 'AMMC'} · {source_line(source)}]")
+                else:
+                    used = " · ".join(f"{label} : {', '.join(map(str, value)) if isinstance(value, list) else value}"
+                                      for label, value in source["filters"].items()) or "aucun"
+                    st.markdown(f"**[{n}]** Catalogue : {source['total']} publication(s) consultable(s), hors récapitulatifs "
+                                f"AMMC  \n:gray[Filtres : {used}]  \n:gray[Requête du {source['at']:%d/%m/%Y à %H:%M}]")
+                    for p in source["publications"]:
+                        day = f"{p['published_at']:%d/%m/%Y}" if p["published_at"] else "date inconnue"
+                        st.markdown(f"- {day} · " + (f"[{p['title']}]({p['url']})" if p["url"] else p["title"]))
+    with st.expander(f"Opérations exécutées ({len(result['steps'])})", icon=":material/build:"):
+        for step in result["steps"]:
+            st.markdown(f"`{step['tool']}` · {step['ms']} ms")
+            st.code(step["arguments"], language="json")
+            st.json(step["result"], expanded=False)
+        st.caption(f"{result['llm_calls']} appel(s) au modèle · {result['tokens']} tokens · {result['seconds']} s")
+        if result["trace_url"]:
+            st.caption(f"[Trace Langfuse]({result['trace_url']})")
+
+
 for turn, (question, result) in enumerate(st.session_state.turns):
     with st.chat_message("user"):
         st.markdown(question)
     with st.chat_message("assistant"):
-        show_answer(turn, result)
+        if "steps" in result:
+            show_agent_answer(result)
+        else:
+            show_answer(turn, result)
 
 question = st.chat_input("Posez une question sur une société cotée…", max_chars=1500)
 examples = st.empty()
@@ -127,11 +170,17 @@ if question:
         try:
             with st.spinner("Recherche et rédaction…"), \
                     tracing.conversation(st.session_state.session_id, version=VERSION, tags=[settings.environment]):
-                result = rag_turn(question, st.session_state.history, retriever, llm, top_k, mode, filters,
-                                  router_llm=router_llm, use_router=use_router, rerank=rerank)
+                if smart:
+                    result = agent_turn(question, st.session_state.history, db, retriever, llm, page_filters, mode, rerank)
+                else:
+                    result = rag_turn(question, st.session_state.history, retriever, llm, top_k, mode, filters,
+                                      router_llm=router_llm, use_router=use_router, rerank=rerank)
         except Exception as error:
             st.error(f"La requête a échoué ({type(error).__name__}). Vérifier la connexion et les quotas.")
             st.stop()
-        show_answer(len(st.session_state.turns), result)
+        if smart:
+            show_agent_answer(result)
+        else:
+            show_answer(len(st.session_state.turns), result)
     st.session_state.history = result["history"]
     st.session_state.turns.append((question, result))
