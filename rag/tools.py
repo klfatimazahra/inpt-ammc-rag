@@ -97,7 +97,6 @@ def list_publications(ctx, companies=None, date_from=None, date_to=None, reporti
     }
 
 
-
 def search_passages(ctx, query, company=None, document_ids=None, top_k=4):
     # Une seule société par recherche : pour comparer, le modèle doit chercher chacune séparément.
     chosen = combine_filters(ctx, [company] if company else None)
@@ -121,8 +120,7 @@ def search_passages(ctx, query, company=None, document_ids=None, top_k=4):
 
 
 # Ce que notre code accepte d'exécuter.
-# TODO 6. Enregistrer list_publications.
-FUNCTIONS = {"search_passages": search_passages, "count_publications": count_publications , "list_publications": list_publications}
+FUNCTIONS = {"search_passages": search_passages, "count_publications": count_publications, "list_publications": list_publications}
 
 # Ce que le modèle voit : un nom, une description, des paramètres (JSON Schema). Jamais le code.
 # Peu de paramètres : à l'essai, le modèle ajoutait des filtres non demandés et ratait des documents.
@@ -141,23 +139,16 @@ TOOLS = [
     tool("count_publications", "Compte les publications du corpus, au total et par type. Ne donne ni montant, ni "
                                "effectif, ni aucun chiffre écrit dans un document : pour cela, search_passages.",
          **CATALOGUE_FILTERS),
-    tool(
-    "list_publications",
-    (
-        "Liste les publications AMMC du corpus consultable (date, titre, société, catégorie, etc.), "
-        "triées de la plus récente à la plus ancienne (dates inconnues en dernier). "
-        "À utiliser pour obtenir les dernières publications ou une liste filtrée, "
-        "pas pour compter le total (count_publications) ni chercher dans le texte des PDF (search_passages)."
-    ),
-    {
-        **CATALOGUE_FILTERS,
-        "limit": {
-            "type": "integer",
-            "description": "Nombre maximal de publications à retourner (1 à 10).",
-        },
-    },
-),       
-tool("search_passages", "Cherche des extraits de PDF. Pour un chiffre, un fait, une explication. "
+    # Correction : passer CATALOGUE_FILTERS et limit en arguments nommés (**parameters)
+    # au lieu d'un dictionnaire positionnel (qui était lié au paramètre `required`).
+    tool("list_publications", "Liste les publications AMMC du corpus consultable (titre, catégorie, date de "
+                              "publication, exercice et identifiants des documents), triées de la plus récente "
+                              "à la plus ancienne (dates inconnues en dernier). À utiliser pour obtenir les "
+                              "dernières publications ou une liste filtrée, pas pour compter le total "
+                              "(count_publications) ni chercher dans le texte des PDF (search_passages).",
+         **CATALOGUE_FILTERS,
+         limit={"type": "integer", "description": "Nombre maximal de publications à retourner (1 à 10, 5 par défaut)."}),
+    tool("search_passages", "Cherche des extraits de PDF. Pour un chiffre, un fait, une explication. "
                             "Pour comparer deux sociétés, faire deux recherches.",
          required=["query"],
          query={"type": "string", "description": "Ce qu'on cherche, avec la société et la période"},
