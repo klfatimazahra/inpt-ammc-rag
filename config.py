@@ -34,7 +34,7 @@ class Settings:
             database_url=get("DATABASE_URL", ""), supabase_url=get("SUPABASE_URL", ""),
             supabase_key=get("SUPABASE_SECRET_KEY", ""), pinecone_key=get("PINECONE_API_KEY", ""),
             pinecone_index=get("PINECONE_INDEX") or "ammc-v1",
-            token_budget=int(get("TOKEN_BUDGET") or 3_000_000), groq_key=get("GROQ_API_KEY", ""),
+            token_budget=int((get("TOKEN_BUDGET") or "").strip() or 3_000_000), groq_key=get("GROQ_API_KEY", ""),
             model=get("GROQ_MODEL") or "openai/gpt-oss-20b",
             router_model=get("ROUTER_MODEL") or "qwen/qwen3.8-27b",
             github_token=get("GH_WORKFLOW_TOKEN", ""),

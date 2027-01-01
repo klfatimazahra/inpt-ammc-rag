@@ -5,6 +5,7 @@ la date et la page. Un vecteur d'une ancienne version, ou d'une version en cours
 est donc ignoré même s'il est encore dans l'index."""
 import re
 from rag.tracing import observe, log_step
+from rag.postprocess import is_financial_table_query, rerank_for_tables
 
 MAX_CANDIDATES = 200
 
@@ -73,7 +74,7 @@ class Retriever:
 
     @observe("dense_search", as_type="retriever")
     def search_dense(self, question, top_k=5, filters=None):
-        candidates = 2 * top_k
+        candidates = max(top_k * 4, 24)
         while True:
             found = self.store.search(question, candidates, filters)
             active = self.active_passages([f["chunk_id"] for f in found])
@@ -83,6 +84,35 @@ class Retriever:
                 log_step(metadata={"requested": candidates, "found": len(found), "active": len(hits)})
                 return hits[:top_k]
             candidates = min(5 * candidates, MAX_CANDIDATES)
+
+    def keyword_fallback(self, question, filters=None, limit=24):
+        """Fail-soft lexical lookup for statement headings missed by vector search."""
+        terms = [term for term in tokenize(question) if len(term) >= 3]
+        if not terms:
+            return []
+        clauses, params = [], []
+        for term in terms[:8]:
+            pattern = f"%{term}%"
+            clauses.append("(text ilike %s or title ilike %s or coalesce(issuer, '') ilike %s)")
+            params.extend([pattern, pattern, pattern])
+        scope = []
+        for field, column in (("issuer_id", "issuer_id"), ("category", "category"),
+                              ("reporting_year", "reporting_year"), ("document_id", "doc_id")):
+            rule = (filters or {}).get(field)
+            if rule and "$in" in rule:
+                scope.append(f"{column} = any(%s)")
+                params.append(list(rule["$in"]))
+        sql = "select * from active_passages where (" + " or ".join(clauses) + ")"
+        if scope:
+            sql += " and " + " and ".join(scope)
+        sql += " limit %s"
+        params.append(limit)
+        try:
+            rows = self.db.rows(sql, params)
+            return [to_hit(row, 0.15) for row in rows if matches(row, filters)]
+        except Exception as error:
+            log_step(level="WARNING", status_message=f"lexical table fallback unavailable: {type(error).__name__}")
+            return []
 
     # Trois étapes séparées pour mesurer dans Langfuse où part le temps.
     @observe("bm25_load")
@@ -120,10 +150,14 @@ class Retriever:
     @observe("retrieve", as_type="retriever")
     def retrieve(self, question, top_k=5, mode="dense", filters=None, rerank=False, candidates=20):
         methods = {"dense": self.search_dense, "bm25": self.search_bm25, "hybrid": self.search_hybrid}
+        pool = max(top_k * 4, 24) if is_financial_table_query(question) else candidates
         if rerank and self.reranker:
-            hits = self.reranker.rerank(question, methods[mode](question, candidates, filters), top_k)
+            hits = self.reranker.rerank(question, methods[mode](question, pool, filters), top_k)
         else:
-            hits = methods[mode](question, top_k, filters)
+            hits = methods[mode](question, pool, filters)
+        if is_financial_table_query(question):
+            hits = hits + self.keyword_fallback(question, filters, pool)
+        hits = rerank_for_tables(question, hits, top_k)
         log_step(input={"question": question, "mode": mode, "top_k": top_k, "filters": filters, "rerank": rerank},
                  output=[{"doc": h["doc_id"], "location": h["location"], "score": round(h["score"], 4),
                           "extrait": h["text"][:200]} for h in hits])

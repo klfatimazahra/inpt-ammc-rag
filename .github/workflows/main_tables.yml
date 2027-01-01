@@ -1,0 +1,83 @@
+name: Main structured tables
+
+on:
+  workflow_dispatch:
+    inputs:
+      document_id:
+        description: "Document ID (blank = active main documents up to limit)"
+        required: false
+        type: string
+        default: ""
+      limit:
+        description: "Maximum number of documents"
+        required: false
+        type: string
+        default: "500"
+      dry_run:
+        description: "Write previews only"
+        required: false
+        type: boolean
+        default: false
+      force_reindex:
+        description: "Reprocess documents already marked with the current Docling parser"
+        required: false
+        type: boolean
+        default: false
+
+permissions: { contents: read }
+
+concurrency:
+  # Same lock as bootstrap/worker so the legacy worker cannot overwrite a Docling version.
+  group: worker
+  cancel-in-progress: false
+
+jobs:
+  tables:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      RAG_MODE: cloud
+      AMMC_ENV: main
+      TARGET_ENV: main
+      ALLOW_MAIN_TABLES: "true"
+      PYTHONPATH: .
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      PINECONE_API_KEY: ${{ secrets.PINECONE_API_KEY }}
+      TOKEN_BUDGET: ${{ vars.TOKEN_BUDGET }}
+      PINECONE_INDEX: ${{ vars.PINECONE_INDEX || 'ammc-v1' }}
+      DOCUMENT_ID: ${{ inputs.document_id }}
+      LIMIT: ${{ inputs.limit || '500' }}
+      DRY_RUN: ${{ inputs.dry_run }}
+      FORCE_REINDEX: ${{ inputs.force_reindex }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: requirements-worker.txt
+      - name: Cache Docling and Hugging Face models
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/docling/models
+            ~/.cache/huggingface/hub
+          key: docling-hf-${{ runner.os }}-${{ hashFiles('requirements-worker.txt') }}
+      - name: Install isolated table-ingestion dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-worker.txt
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
+          python -m pip install "docling" "docling-core[chunking]"
+      - name: Reindex native tables in main
+        run: python scripts/dev_reindex_tables.py
+      - name: Upload dry-run previews
+        if: ${{ inputs.dry_run }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: main-tables-preview
+          path: dev_tables_preview/
+          retention-days: 7
+          if-no-files-found: warn

@@ -7,6 +7,7 @@ ctx.mode, ctx.rerank et ctx.sources (sources de la réponse ; le numéro cité e
 from datetime import date, datetime
 from rag.catalogue import name_key
 from rag.generation import describe
+from rag.postprocess import collapse_spaces
 from rag.retrieval import build_filters, matches
 
 SCOPE = ("Publications du corpus consultable (au moins un document actif), hors récapitulatifs de l'AMMC. "
@@ -115,7 +116,7 @@ def search_passages(ctx, query, company=None, document_ids=None, top_k=4):
             ctx.sources.append({"kind": "passage", **hit})
             known.append(hit["chunk_id"])
         passages.append({"source": known.index(hit["chunk_id"]) + 1, "about": describe(hit),
-                         "document_id": hit["doc_id"], "text": hit["text"]})
+                         "document_id": hit["doc_id"], "text": collapse_spaces(hit["text"])})
     return {"passages": passages}
 
 

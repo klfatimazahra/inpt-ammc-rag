@@ -13,6 +13,10 @@ Chaque extrait indique sa société, sa date de publication, son exercice et par
 - Si deux extraits se contredisent ou se complètent dans le temps, donne l'information la plus récente et sa date.
 - Si l'opération réalisée diffère de l'annonce (acquéreur, montant), signale l'écart sans dire ce qu'est devenue l'annonce.
 - Pour un chiffre, donne l'unité, la période, et précise s'il est consolidé ou social quand l'extrait le dit.
+- Lis les tableaux Markdown à colonnes : associe chaque valeur à son en-tête et à sa date, conserve les unités
+  comme « (Montants en dirhams) », les nombres espacés et les cellules vides sans décaler les colonnes.
+- Si un extrait contient le tableau ou l'intitulé demandé, réponds à partir de celui-ci ; ne réponds jamais
+  « {ABSTAIN} » lorsqu'une table correspondante est présente.
 - N'attribue jamais à une société une information qui concerne une autre.
 Si les extraits ne permettent pas de répondre, réponds exactement : « {ABSTAIN} »
 N'invente ni chiffre, ni date, ni nom. Ne donne pas de conseil d'investissement."""

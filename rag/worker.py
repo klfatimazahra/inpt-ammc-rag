@@ -38,6 +38,11 @@ def claim_job(db):
                         join versions v on v.id = j.version_id join documents d on d.id = v.document_id
                         where not d.reserved and (j.status = 'queued' or
                               (j.status = 'running' and j.heartbeat_at < now() - interval '{STALE}'))
+                          and not exists (select 1 from jobs dm
+                                          where dm.version_id = d.current_version_id
+                                            and dm.status = 'done'
+                                            and dm.result->>'parser_version' = 'docling_md_v1'
+                                            and v.id <> d.current_version_id)
                         order by j.id limit 1 for update of j skip locked)
             returning *""").fetchone()
 

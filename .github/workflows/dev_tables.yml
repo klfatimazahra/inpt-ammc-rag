@@ -22,7 +22,8 @@ on:
 permissions: { contents: read }
 
 concurrency:
-  group: dev-tables
+  # Share bootstrap/worker's lock: a normal worker must not replace a Docling version mid-run.
+  group: worker
   cancel-in-progress: false
 
 jobs:
@@ -33,6 +34,8 @@ jobs:
       RAG_MODE: cloud
       AMMC_ENV: dev
       TARGET_ENV: dev
+      ALLOW_MAIN_TABLES: "false"
+      PYTHONPATH: .
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
@@ -42,6 +45,7 @@ jobs:
       DOCUMENT_ID: ${{ inputs.document_id }}
       LIMIT: ${{ inputs.limit || '1' }}
       DRY_RUN: ${{ inputs.dry_run }}
+      FORCE_REINDEX: "false"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -57,19 +61,16 @@ jobs:
       - name: Install isolated table-ingestion dependencies
         run: |
           python -m pip install --upgrade pip
+          python -m pip install -r requirements-worker.txt
           python -m pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
           python -m pip install "docling" "docling-core[chunking]"
-          python -m pip install -r requirements-worker.txt
       - name: Reindex native tables in dev
-        # Ajoute la racine du repo à sys.path pour que `from config import ...` fonctionne.
-        env:
-          PYTHONPATH: .
         run: python scripts/dev_reindex_tables.py
       - name: Upload dry-run previews
-        # `dry_run` est un booléen dans `inputs` (true == 'true' évalue à false).
         if: ${{ inputs.dry_run }}
         uses: actions/upload-artifact@v7
         with:
           name: dev-tables-preview
           path: dev_tables_preview/
+          if-no-files-found: warn
           retention-days: 7
