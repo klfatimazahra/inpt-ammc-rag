@@ -61,9 +61,13 @@ jobs:
           python -m pip install "docling" "docling-core[chunking]"
           python -m pip install -r requirements-worker.txt
       - name: Reindex native tables in dev
+        # Ajoute la racine du repo à sys.path pour que `from config import ...` fonctionne.
+        env:
+          PYTHONPATH: .
         run: python scripts/dev_reindex_tables.py
       - name: Upload dry-run previews
-        if: ${{ inputs.dry_run == 'true' }}
+        # `dry_run` est un booléen dans `inputs` (true == 'true' évalue à false).
+        if: ${{ inputs.dry_run }}
         uses: actions/upload-artifact@v7
         with:
           name: dev-tables-preview
