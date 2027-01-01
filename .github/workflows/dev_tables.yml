@@ -1,0 +1,71 @@
+name: Dev structured tables
+
+on:
+  workflow_dispatch:
+    inputs:
+      document_id:
+        description: "Document ID (blank = active dev documents up to limit)"
+        required: false
+        type: string
+        default: ""
+      limit:
+        description: "Maximum number of documents"
+        required: false
+        type: string
+        default: "1"
+      dry_run:
+        description: "Write previews only"
+        required: false
+        type: boolean
+        default: true
+
+permissions: { contents: read }
+
+concurrency:
+  group: dev-tables
+  cancel-in-progress: false
+
+jobs:
+  tables:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      RAG_MODE: cloud
+      AMMC_ENV: dev
+      TARGET_ENV: dev
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      PINECONE_API_KEY: ${{ secrets.PINECONE_API_KEY }}
+      TOKEN_BUDGET: ${{ vars.TOKEN_BUDGET }}
+      PINECONE_INDEX: ${{ vars.PINECONE_INDEX || 'ammc-v1' }}
+      DOCUMENT_ID: ${{ inputs.document_id }}
+      LIMIT: ${{ inputs.limit || '1' }}
+      DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: requirements-worker.txt
+      - name: Cache Docling models
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/docling/models
+          key: docling-models-${{ runner.os }}-${{ hashFiles('requirements-worker.txt') }}
+      - name: Install isolated table-ingestion dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
+          python -m pip install "docling" "docling-core[chunking]"
+          python -m pip install -r requirements-worker.txt
+      - name: Reindex native tables in dev
+        run: python scripts/dev_reindex_tables.py
+      - name: Upload dry-run previews
+        if: ${{ inputs.dry_run == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: dev-tables-preview
+          path: dev_tables_preview/
+          retention-days: 7
